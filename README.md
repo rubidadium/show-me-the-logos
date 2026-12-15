@@ -4,7 +4,7 @@
 
 Show Me The Logos is a plugin/script for Grand Theft Auto VI that changes the behavior of district logos to appear every time a district is entered rather than only the first time.
 
-### **NO game files are included. This mod is strictly for use with legally-obtained copies of the game. Grand Theft Auto VI is a trademark of Take-Two Interactive.**
+### **NO game files are included. This mod is strictly for use with legally-obtained copies of the game. Grand Theft Auto VI and all assets used are trademarked properties of Take-Two Interactive.**
 
 ## Requirements
 - Game Build 1.0.2.1
