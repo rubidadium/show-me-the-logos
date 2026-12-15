@@ -11,3 +11,10 @@ Show Me The Logos is a plugin/script for Grand Theft Auto VI that changes the be
 - VISE 0.5.2
 
 Compatibility has only been tested with Vodka.
+
+## Installing
+See [Releases](https://github.com/rubidadium/show-me-the-logos/releases). Instructions for both automated and manual setup are included with the release. If you encounter any issues, feel free to open a GitHub issue or DM @rubidium_. on Discord.
+
+## Known Issues
+- Hamlet -> Key Lento and Key Lento -> Hamlet can cause some issues from a cold boot, potentially due to a forced spawn at Jason's house which causes a weird boundary with Key Lento.
+- Vice-Dale County does not display at all.
