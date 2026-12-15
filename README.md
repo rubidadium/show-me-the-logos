@@ -1,10 +1,6 @@
-# Show Me The Logos
-
 <div align="center">
-    <img src="logos.jpg" width="600" height="800">
+    <img src="hero.png">
 </div>
-
-*Four logos demonstrated for reference. Image Credit: @SourceVI on X/Twitter*
 
 Show Me The Logos is a plugin/script for Grand Theft Auto VI that changes the behavior of district logos to appear every time a district is entered rather than only the first time.
 
