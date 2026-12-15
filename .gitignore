@@ -1,0 +1,24 @@
+# Local dependencies, downloaded bundles, and generated release/build output.
+/third_party/
+/build/
+/build-*/
+/out/
+/dist/
+
+# Investigation material and original reverse-engineering prototypes stay local.
+/diagnostics/
+/reference/
+*.log
+*.dmp
+
+# Compiler/editor caches and Windows build artifacts.
+/.vs/
+__pycache__/
+*.py[cod]
+*.asi
+*.dll
+*.exe
+*.pdb
+*.obj
+*.lib
+*.exp
