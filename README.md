@@ -10,7 +10,7 @@ Show Me The Logos is a plugin/script for Grand Theft Auto VI that changes the be
 - Game Build 1.0.2.1
 - VISE 0.5.2 (or later)
 
-Compatibility has only been tested with Vodka.
+Compatibility has only been tested with Vodka and Kelvaroq.
 
 ## Installing
 See [Releases](https://github.com/rubidadium/show-me-the-logos/releases). Instructions for both automated and manual setup are included with the release. If you encounter any issues, feel free to open a GitHub issue or DM @rubidium_. on Discord.
