@@ -7,6 +7,10 @@
 namespace replay {
 constexpr size_t kArenaSize = 0x3000; // RX code, RW counters/pointers, RO unwind tables
 constexpr uint32_t kImageSize = 184995840;
+// Tequila's native renderer runs a converted copy of the same build: the code
+// is unchanged at the same RVAs, but appended sections make the image larger.
+constexpr uint32_t kNativeImageSize = 185020416;
+constexpr bool known_size(uint64_t size) noexcept { return size==kImageSize || size==kNativeImageSize; }
 constexpr uint32_t kTimestamp = 0x6af783d4;
 constexpr uint8_t kPrologue[] = {
     0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x56,0x57,0x55,0x53,

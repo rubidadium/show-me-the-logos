@@ -50,7 +50,7 @@ bool validate(uintptr_t image, const Patches& patches) noexcept {
     return true;
 }
 bool validate_image(uintptr_t image, uint64_t size, uint32_t timestamp) noexcept {
-    if (!image || size!=kImageSize || timestamp!=kTimestamp || image>UINTPTR_MAX-size) return false;
+    if (!image || !known_size(size) || timestamp!=kTimestamp || image>UINTPTR_MAX-size) return false;
     IMAGE_DOS_HEADER dos{}; IMAGE_NT_HEADERS64 nt{};
     if (!read(image,&dos,sizeof(dos)) || dos.e_magic!=IMAGE_DOS_SIGNATURE ||
         dos.e_lfanew<0 || dos.e_lfanew>0x100000 ||
