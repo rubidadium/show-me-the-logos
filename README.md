@@ -11,7 +11,7 @@ Show Me The Logos is a plugin for Grand Theft Auto VI that changes the behavior 
 ### Requirements
 - Game Build 1.0.2.1
 - VISE (any somewhat recent version)
-- Any Runner
+- Any Runner (native runners need additional testing, Tequila should work in 1.0.1)
 
 # Installing
 ### Easy/Automated Install

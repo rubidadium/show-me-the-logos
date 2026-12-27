@@ -45,7 +45,7 @@ void VISE_CALL on_tick(void*,double dt) noexcept {
         image=uintptr_t(target.base_address);
         replay::Patches initial{};
         if (!replay::make_patches(image,image,initial) || !replay::validate(image,initial)) {
-            stopped=true; log(VISE_LOG_ERROR,"DNR: original A/B/C/D/E bytes mismatch (CE patch, another mod or wrong build); no patches applied."); return;
+            stopped=true; log(VISE_LOG_ERROR,"DNR: replay region or original A/B/C/D/E bytes mismatch (CE patch, another mod or wrong build); no patches applied."); return;
         }
         arena=replay::allocate_near(image);
         if (!arena || !replay::prepare_arena(arena,image)) {

@@ -47,3 +47,10 @@ set_target_properties(DistrictNotificationReplay PROPERTIES OUTPUT_NAME "show-me
 foreach(t replay_core DistrictNotificationReplay)
   target_compile_options(${t} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W4;/permissive-;/EHsc>")
 endforeach()
+
+option(REPLAY_BUILD_TESTS "Build offline image-validation regression tests" OFF)
+if(REPLAY_BUILD_TESTS)
+  add_executable(replay_image_validation_tests tests/image_validation.cpp)
+  target_link_libraries(replay_image_validation_tests PRIVATE replay_core)
+  target_compile_options(replay_image_validation_tests PRIVATE /W4 /permissive- /EHsc)
+endif()

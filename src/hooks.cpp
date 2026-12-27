@@ -6,6 +6,48 @@
 #include <limits>
 
 namespace replay {
+namespace {
+// Original 1.0.2.1 replay region: cleanup/exit, record lookup, discovery
+// decisions, notification presentation and speed/defer paths. Includes all
+// five patch sites and their in-function continuation targets. There are no
+// PE base relocations in this range; appended sections do not affect it.
+constexpr uint32_t kReplayBegin = 0x03cb9ece;
+constexpr uint32_t kReplayEnd = 0x03cba196;
+constexpr uint64_t kReplayFingerprint = 0xae96b16c43681e38ULL;
+
+bool executable_range(uintptr_t address, size_t length) noexcept {
+    if (address>UINTPTR_MAX-length) return false;
+    const auto end=address+length;
+    while (address<end) {
+        MEMORY_BASIC_INFORMATION m{};
+        if (!VirtualQuery(reinterpret_cast<void*>(address),&m,sizeof(m)) ||
+            m.State!=MEM_COMMIT || (m.Protect&(PAGE_GUARD|PAGE_NOACCESS)) ||
+            !(m.Protect&(PAGE_EXECUTE|PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY))) return false;
+        const auto region=uintptr_t(m.BaseAddress);
+        if (region>address || region>UINTPTR_MAX-m.RegionSize) return false;
+        const auto next=region+m.RegionSize;
+        if (next<=address) return false;
+        address=next;
+    }
+    return true;
+}
+
+bool validate_replay_region(uintptr_t image) noexcept {
+    if (!image || image>UINTPTR_MAX-kReplayEnd) return false;
+    std::array<uint8_t,kReplayEnd-kReplayBegin> code{};
+    if (!executable_range(image+kReplayBegin,code.size()) ||
+        !read(image+kReplayBegin,code.data(),code.size())) return false;
+    // FNV-1a detects accidental changes in the original instructions, including
+    // changes at nearby branches that the per-site checks would miss.
+    uint64_t hash=0xcbf29ce484222325ULL;
+    for (const auto byte:code) {
+        hash^=byte;
+        hash*=0x100000001b3ULL;
+    }
+    return hash==kReplayFingerprint;
+}
+}
+
 bool read(uintptr_t address, void* out, size_t size) noexcept {
     SIZE_T done{};
     return ReadProcessMemory(GetCurrentProcess(), reinterpret_cast<void*>(address), out, size, &done) && done == size;
@@ -38,6 +80,7 @@ bool make_patches(uintptr_t image, uintptr_t arena, Patches& p) noexcept {
     return int64_t(p[1].rva)+5+original == 0x00410be0;
 }
 bool validate(uintptr_t image, const Patches& patches) noexcept {
+    if (!validate_replay_region(image)) return false;
     for (const auto& s:patches) {
         std::array<uint8_t,10> bytes{};
         if (!read(image+s.rva,bytes.data(),s.size) ||
@@ -50,7 +93,10 @@ bool validate(uintptr_t image, const Patches& patches) noexcept {
     return true;
 }
 bool validate_image(uintptr_t image, uint64_t size, uint32_t timestamp) noexcept {
-    if (!image || !known_size(size) || timestamp!=kTimestamp || image>UINTPTR_MAX-size) return false;
+    // PE32+ SizeOfImage is a DWORD. Accept larger images of the same build,
+    // provided the host and PE header agree and every other check passes.
+    if (!image || size<kMinImageSize || size>UINT32_MAX ||
+        timestamp!=kTimestamp || image>UINTPTR_MAX-size) return false;
     IMAGE_DOS_HEADER dos{}; IMAGE_NT_HEADERS64 nt{};
     if (!read(image,&dos,sizeof(dos)) || dos.e_magic!=IMAGE_DOS_SIGNATURE ||
         dos.e_lfanew<0 || dos.e_lfanew>0x100000 ||
