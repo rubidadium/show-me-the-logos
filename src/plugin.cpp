@@ -18,8 +18,12 @@ void report() noexcept {
     char text[768];
     auto c=[](unsigned off) { return replay::counter(arena,off); };
     std::snprintf(text,sizeof(text),
-        "DNR: last district=%08X, replays=%u, same district=%u, fast revisits=%u",
-        c(stub::last_district),c(stub::replays),c(stub::suppressed),c(stub::fast_revisits));
+        "SMTL: A reads=%u already=%u overrides=%u last=%08X matched=%08X; "
+        "B attempts=%u skips=%u original=%u last=%08X skipped=%08X; "
+        "C rejects=%u last=%08X; D defers=%u last=%08X; E fallback=%u last=%08X",
+        c(stub::a_hits),c(stub::a_already),c(stub::a_override),c(stub::a_hash),c(stub::a_matched),
+        c(stub::b_hits),c(stub::b_skip),c(stub::b_original),c(stub::b_hash),c(stub::b_skipped),
+        c(stub::c_reject),c(stub::c_hash),c(stub::d_defer),c(stub::d_hash),c(stub::e_fallback),c(stub::e_hash));
     log(VISE_LOG_INFO,text);
 }
 void VISE_CALL on_tick(void*,double dt) noexcept {
@@ -29,43 +33,43 @@ void VISE_CALL on_tick(void*,double dt) noexcept {
         if (elapsed>=5) { elapsed=0; report(); }
         return;
     }
-    if (++attempts>600) { stopped=true; log(VISE_LOG_ERROR,"DNR: timed out waiting for safe installation; no hooks installed. Restart required."); return; }
+    if (++attempts>600) { stopped=true; log(VISE_LOG_ERROR,"SMTL: timed out waiting for safe installation; no hooks installed. Restart required."); return; }
     if (!arena) {
         vise_target_image_info_v1 target{sizeof(target)};
         const auto status=host.target_image(&target);
         if (status==VISE_ERR_UNAVAILABLE) return;
         if (status!=VISE_OK || vise::view(target.build)!="1.0.2.1" ||
             !replay::validate_image(uintptr_t(target.base_address),target.image_size,target.coff_timestamp)) {
-            stopped=true; log(VISE_LOG_ERROR,"DNR: unsupported image, PE identity, prologue or unwind recipe; no patches applied."); return;
+            stopped=true; log(VISE_LOG_ERROR,"SMTL: unsupported image, PE identity, prologue or unwind recipe; no patches applied."); return;
         }
         image=uintptr_t(target.base_address);
         replay::Patches initial{};
         if (!replay::make_patches(image,image,initial) || !replay::validate(image,initial)) {
-            stopped=true; log(VISE_LOG_ERROR,"DNR: replay region or decision site bytes mismatch (CE patch, another mod or wrong build); no patches applied."); return;
+            stopped=true; log(VISE_LOG_ERROR,"SMTL: replay region or original A/B/C/D/E bytes mismatch (CE patch, another mod or wrong build); no patches applied."); return;
         }
         arena=replay::allocate_near(image);
         if (!arena || !replay::prepare_arena(arena,image)) {
-            stopped=true; log(VISE_LOG_ERROR,"DNR: reachable arena or RX/RW/unwind preparation failed; no patches applied."); return;
+            stopped=true; log(VISE_LOG_ERROR,"SMTL: reachable arena or RX/RW/unwind preparation failed; no patches applied."); return;
         }
         // Process-lifetime hooks. Pin before publishing any branch into the arena.
         HMODULE pinned{};
         if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_PIN,
                                reinterpret_cast<LPCWSTR>(&on_tick),&pinned)) {
-            stopped=true; log(VISE_LOG_ERROR,"DNR: could not pin module; no patches applied."); return;
+            stopped=true; log(VISE_LOG_ERROR,"SMTL: could not pin module; no patches applied."); return;
         }
     }
     replay::Patches patches{};
     if (!replay::make_patches(image,uintptr_t(arena),patches)) {
-        stopped=true; log(VISE_LOG_ERROR,"DNR: rel32 range failure; no patches applied."); return;
+        stopped=true; log(VISE_LOG_ERROR,"SMTL: rel32 range failure; no patches applied."); return;
     }
     const auto status=replay::install(image,patches);
     if (status==replay::Install::busy) return;
     if (status!=replay::Install::ok) {
-        stopped=true; log(VISE_LOG_ERROR,"DNR: transaction refused or rolled back; no hooks installed."); return;
+        stopped=true; log(VISE_LOG_ERROR,"SMTL: transaction refused or rolled back; no hooks installed."); return;
     }
     installed=true;
     char line[200];
-    std::snprintf(line,sizeof(line),"DNR: installed v0.1.1-dev district replay hooks; game=%p arena=%p; restart required to remove.",reinterpret_cast<void*>(image),arena);
+    std::snprintf(line,sizeof(line),"SMTL: installed v0.1.1-dev A/B/C/D/E; game=%p arena=%p; 48 districts; restart required to remove.",reinterpret_cast<void*>(image),arena);
     log(VISE_LOG_INFO,line); report();
 }
 }
@@ -83,7 +87,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* api,vise_plugin_info_v1* info) {
     const auto status=host.register_tick(&on_tick,nullptr,&tick);
     if (status!=VISE_OK) { host=vise::Host(nullptr); return status; }
     initialized=true;
-    log(VISE_LOG_INFO,"DNR: Show Me The Logos v0.1.1-dev loaded; waiting for matched target and safe thread rendezvous; diagnostics every 5 seconds.");
+    log(VISE_LOG_INFO,"SMTL: Show Me The Logos v0.1.1-dev loaded; waiting for matched target and safe thread rendezvous; diagnostics every 5 seconds.");
     return VISE_OK;
 }
 VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* api) {
@@ -91,6 +95,6 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* api) {
     stopped=true;
     if (installed) report();
     (void)host.unregister_tick(tick);
-    log(VISE_LOG_INFO,"DNR: callbacks stopped; process-lifetime hooks and arena retained. Restart to remove.");
+    log(VISE_LOG_INFO,"SMTL: callbacks stopped; process-lifetime hooks and arena retained. Restart to remove.");
     host=vise::Host(nullptr);
 }
