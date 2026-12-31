@@ -9,7 +9,7 @@ namespace replay {
 namespace {
 // Original 1.0.2.1 replay region: cleanup/exit, record lookup, discovery
 // decisions, notification presentation and speed/defer paths. Includes all
-// five patch sites and their in-function continuation targets. There are no
+// three patch sites and their in-function continuation targets. There are no
 // PE base relocations in this range; appended sections do not affect it.
 constexpr uint32_t kReplayBegin = 0x03cb9ece;
 constexpr uint32_t kReplayEnd = 0x03cba196;
@@ -64,25 +64,26 @@ bool rel32(uintptr_t next, uintptr_t target, int32_t& out) noexcept {
 }
 bool make_patches(uintptr_t image, uintptr_t arena, Patches& p) noexcept {
     p = {{
-        {0x03cb9f4c,stub::stub_a,8,{0x41,0x8a,0x6f,0x10,0x40,0x80,0xe5,1}},
-        {0x03cb9f88,stub::stub_b,5,{0xe8,0x53,0x6c,0x75,0xfc}},
-        {0x03cba0b9,stub::stub_c,6,{0x0f,0x84,0x0f,0xfe,0xff,0xff}},
-        {0x03cba185,stub::stub_d,6,{0x8b,0x05,0xb5,0x4d,0xf0,6}},
-        {0x03cba0ce,stub::stub_e,10,{0xc7,0x81,0xf8,0x13,0,0,0,0,0,0}}
+        {0x03cb9f67,stub::stub_recheck,15},
+        {0x03cba0bf,stub::stub_entry,15},
+        {0x03cba17c,stub::stub_speed,9}
     }};
-    for (size_t i=0; i<p.size(); ++i) {
-        auto& s=p[i]; int32_t displacement{};
+    for (auto& s:p) {
+        // Snapshot for rollback. validate() independently fingerprints the
+        // entire region and checks the snapshot again under suspension.
+        if (!read(image+s.rva,s.original.data(),s.size)) return false;
+        int32_t displacement{};
         if (!rel32(image+s.rva+5, arena+s.stub, displacement)) return false;
-        s.replacement.fill(0x90); s.replacement[0]=i==1 ? 0xe8 : 0xe9;
+        s.replacement.fill(0x90);
+        s.replacement[0]=0xe9;
         std::memcpy(s.replacement.data()+1,&displacement,4);
     }
-    int32_t original{}; std::memcpy(&original,p[1].original.data()+1,4);
-    return int64_t(p[1].rva)+5+original == 0x00410be0;
+    return true;
 }
 bool validate(uintptr_t image, const Patches& patches) noexcept {
     if (!validate_replay_region(image)) return false;
     for (const auto& s:patches) {
-        std::array<uint8_t,10> bytes{};
+        decltype(s.original) bytes{};
         if (!read(image+s.rva,bytes.data(),s.size) ||
             std::memcmp(bytes.data(),s.original.data(),s.size)) return false;
         MEMORY_BASIC_INFORMATION m{};
@@ -126,7 +127,7 @@ bool validate_image(uintptr_t image, uint64_t size, uint32_t timestamp) noexcept
 uint8_t* allocate_near(uintptr_t image) noexcept {
     SYSTEM_INFO sys{}; GetSystemInfo(&sys);
     const auto gran=uintptr_t(sys.dwAllocationGranularity);
-    const uintptr_t center=(image+0x03cb9f4c)&~(gran-1);
+    const uintptr_t center=(image+kReplayBegin)&~(gran-1);
     // Walk free regions rather than making 32768 failed allocations.
     uintptr_t pos=center>0x7ffe0000 ? center-0x7ffe0000 : gran;
     const uintptr_t hi=std::min(center+0x7ffe0000,uintptr_t(sys.lpMaximumApplicationAddress)-kArenaSize);
@@ -151,41 +152,22 @@ bool prepare_arena(uint8_t* arena, uintptr_t image) noexcept {
     std::memset(arena,0,kArenaSize);
     std::memcpy(arena,stub::code,sizeof(stub::code));
     const std::pair<unsigned,uint32_t> pointers[] = {
-        {stub::a_resume,0x03cb9f54},{stub::setter,0x00410be0},
-        {stub::c_exit,0x03cb9ece},{stub::c_resume,0x03cba0bf},
-        {stub::timer_ptr,0x0abbef40},{stub::d_resume,0x03cba18b},{stub::e_resume,0x03cba0d8}};
+        {stub::speed,0x03cba114},{stub::name,0x03cba0ce},{stub::defer,0x03cba185},
+        {stub::mark,0x03cb9f76},{stub::logo,0x03cb9f9a}};
     for (auto [off,rva]:pointers) { uintptr_t ptr=image+rva; std::memcpy(arena+off,&ptr,8); }
-    *reinterpret_cast<uint32_t*>(arena+stub::enabled)=1;
-    // Fixed full-frame unwind recipes per stack-depth interval. No stub calls C++.
-    // Each recipe first discards the stub's transient pushes, then unwinds the
-    // original geographical function (B unwinds only its own CALL frame).
-    constexpr size_t count=std::size(stub::unwind_regions);
+    // All three jumps keep the original stack frame intact.
     auto* table=reinterpret_cast<RUNTIME_FUNCTION*>(arena+0x2000);
-    unsigned cursor=0x2000+unsigned(count*sizeof(RUNTIME_FUNCTION));
-    for (size_t i=0;i<count;++i) {
-        const auto& r=stub::unwind_regions[i];
-        cursor=(cursor+3)&~3u;
-        table[i]={r.begin,r.end,cursor};
-        auto* u=arena+cursor;
-        u[0]=1; u[1]=0; u[2]=uint8_t((r.stack?1:0)+(r.parent?13:0)); u[3]=0;
-        unsigned n=4;
-        if (r.stack) { u[n++]=0; u[n++]=uint8_t(((r.stack/8-1)<<4)|2); }
-        if (r.parent) {
-            // SAVE_XMM offsets are relative to the establisher RSP, before
-            // ALLOC unwind operations. A PUSHF can make this unaligned, so
-            // use the FAR form with an unscaled byte offset.
-            u[n++]=0; u[n++]=0x69;
-            uint32_t save=0x5b0+r.stack; std::memcpy(u+n,&save,4); n+=4;
-            std::memcpy(u+n,kParentCodes+4,sizeof(kParentCodes)-4); n+=sizeof(kParentCodes)-4;
-        }
-        cursor+=n;
-    }
-    if (cursor>kArenaSize) return false;
+    constexpr DWORD info=0x2000+sizeof(RUNTIME_FUNCTION);
+    *table={0,sizeof(stub::code),info};
+    auto* u=arena+info;
+    u[0]=1;
+    u[2]=sizeof(kParentCodes)/2;
+    std::memcpy(u+4,kParentCodes,sizeof(kParentCodes));
     DWORD old{};
     if (!VirtualProtect(arena,0x1000,PAGE_EXECUTE_READ,&old) ||
         !VirtualProtect(arena+0x2000,0x1000,PAGE_READONLY,&old) ||
         !FlushInstructionCache(GetCurrentProcess(),arena,0x1000)) return false;
-    return RtlAddFunctionTable(table,DWORD(count),DWORD64(arena))!=FALSE;
+    return RtlAddFunctionTable(table,1,DWORD64(arena))!=FALSE;
 }
 Install install(uintptr_t image,const Patches& patches,int injected_failure) noexcept {
     // Stack walking may consult OS/loader metadata, so do this before suspension.
@@ -197,11 +179,10 @@ Install install(uintptr_t image,const Patches& patches,int injected_failure) noe
     }
     vise::core::hook_memory::OtherThreadsSuspended suspended;
     if (!suspended.suspend()) return Install::busy;
-    // Also avoid starting between A and B with a stale local BPL. Retry later.
     if (suspended.any_inside(image+0x03cb9800,image+0x03cba196)) return Install::busy;
     if (!validate(image,patches)) return Install::mismatch;
     struct Page { void* address{}; DWORD protection{}; bool writable{}; };
-    std::array<Page,5> pages{}; unsigned pageCount=0;
+    std::array<Page,std::tuple_size_v<Patches>> pages{}; unsigned pageCount=0;
     SYSTEM_INFO sys{}; GetSystemInfo(&sys);
     for (const auto& p:patches) {
         void* address=reinterpret_cast<void*>((image+p.rva)&~(uintptr_t(sys.dwPageSize)-1));
@@ -218,7 +199,7 @@ Install install(uintptr_t image,const Patches& patches,int injected_failure) noe
         if (int(written)==injected_failure) { ok=false; break; }
         std::memcpy(reinterpret_cast<void*>(image+p.rva),p.replacement.data(),p.size); ++written;
     }
-    if (ok) ok=FlushInstructionCache(GetCurrentProcess(),reinterpret_cast<void*>(image+0x03cb9f4c),0x240)!=FALSE;
+    if (ok) ok=FlushInstructionCache(GetCurrentProcess(),reinterpret_cast<void*>(image+kReplayBegin),kReplayEnd-kReplayBegin)!=FALSE;
     // Restore protections before releasing a single thread. On a restoration
     // failure reacquire writable pages and roll back the entire transaction.
     for (unsigned i=0;i<pageCount;++i) if (pages[i].writable) {
@@ -235,7 +216,7 @@ Install install(uintptr_t image,const Patches& patches,int injected_failure) noe
             for (unsigned i=0;i<written;++i) {
                 const auto& p=patches[i]; std::memcpy(reinterpret_cast<void*>(image+p.rva),p.original.data(),p.size);
             }
-            recovered=FlushInstructionCache(GetCurrentProcess(),reinterpret_cast<void*>(image+0x03cb9f4c),0x240)!=FALSE;
+            recovered=FlushInstructionCache(GetCurrentProcess(),reinterpret_cast<void*>(image+kReplayBegin),kReplayEnd-kReplayBegin)!=FALSE;
         }
         for (unsigned i=0;i<pageCount;++i) if (pages[i].writable) {
             DWORD ignored{};

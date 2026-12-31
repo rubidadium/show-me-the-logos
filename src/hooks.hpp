@@ -20,9 +20,9 @@ constexpr uint8_t kParentCodes[] = {
 struct Patch {
     uint32_t rva{}, stub{};
     uint8_t size{};
-    std::array<uint8_t,10> original{}, replacement{};
+    std::array<uint8_t,15> original{}, replacement{};
 };
-using Patches = std::array<Patch,5>;
+using Patches = std::array<Patch,3>;
 bool read(uintptr_t address, void* out, size_t size) noexcept;
 bool rel32(uintptr_t next, uintptr_t target, int32_t& out) noexcept;
 bool make_patches(uintptr_t image, uintptr_t arena, Patches& patches) noexcept;

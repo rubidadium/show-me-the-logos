@@ -1,3 +1,5 @@
 /third_party
 /build
-/tests
+/tests/*
+!/tests/run_site.asm
+!/tests/district_routes.cpp
